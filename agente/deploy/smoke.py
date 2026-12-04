@@ -84,7 +84,8 @@ def main() -> None:
         acertos += r["categoria"] == caso["categoria"]
         lentos += segundos > LATENCIA_MAX_S
         marca = "✅" if r["categoria"] == caso["categoria"] else "❌"
-        linhas.append(f"| {caso['categoria']} | {marca} {r['categoria']} | {r['atendido_por']} | {segundos:.1f}s |")
+        obtida = f"{marca} {r['categoria']}"
+        linhas.append(f"| {caso['categoria']} | {obtida} | {r['atendido_por']} | {segundos:.1f}s |")
 
     ok = acertos >= MIN_ROTEAMENTO and lentos == 0 and falhas == 0
     linhas += [
