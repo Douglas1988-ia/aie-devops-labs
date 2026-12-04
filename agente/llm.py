@@ -53,13 +53,16 @@ def _openai(prompt: str, temperatura: float, max_tokens: int, top_p: float) -> s
 
         chave = os.environ.get("LLM_API_KEY") or os.environ.get("GEMINI_API_KEY") or "ollama"
         _cliente = OpenAI(base_url=BASE_URL, api_key=chave, timeout=30, max_retries=2)
+    extras = {}
+    if "googleapis.com" not in BASE_URL:  # a API do Gemini recusa o campo seed
+        extras["seed"] = int(os.environ.get("LLM_SEED", "42"))  # reduz o ruído entre execuções do gate
     resposta = _cliente.chat.completions.create(
         model=MODELO,
         messages=[{"role": "user", "content": prompt}],
         temperature=temperatura,
         top_p=top_p,
         max_tokens=max_tokens,
-        seed=int(os.environ.get("LLM_SEED", "42")),  # reduz o ruído entre execuções do gate
+        **extras,
     )
     return resposta.choices[0].message.content or ""
 

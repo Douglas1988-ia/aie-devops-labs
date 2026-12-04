@@ -9,7 +9,7 @@ ambiente: producao
 modelo:
   provedor: openai
   base_url: https://generativelanguage.googleapis.com/v1beta/openai/
-  nome: gemini-2.5-flash-lite
+  nome: gemini-3.5-flash-lite
 
 subagentes:
   roteador:
