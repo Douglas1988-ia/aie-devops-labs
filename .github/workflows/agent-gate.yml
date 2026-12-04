@@ -13,8 +13,8 @@
 name: "Aula 6 · Agent gate"
 
 on:
-  pull_request:
-    paths: ["agente/**", "gitops/staging/**", "scripts/**", ".github/workflows/agent-gate.yml"]
+  pull_request:   # todo PR para a main: o gate é check obrigatório da branch protection
+    branches: [main]
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:

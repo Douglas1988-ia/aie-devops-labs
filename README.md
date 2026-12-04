@@ -1,5 +1,19 @@
 # AIE · DevOps para IA — repositório dos laboratórios
 
+> ## Capstone (Aula 6) — Quantum Commerce em produção
+>
+> | | |
+> |---|---|
+> | **Front do agente (produção)** | https://quantum-agente-prd-5956.azurewebsites.net/app |
+> | **Staging** | https://quantum-agente-stg-5956.azurewebsites.net/app |
+> | **Provedor** | Azure Web Apps (Azure for Students) · região `brazilsouth` · plano B1 · LLM Gemini `gemini-3.5-flash-lite` |
+> | 1 · Esteira de CI/CD (diagrama + ferramentas) | [docs/esteira.md](docs/esteira.md) |
+> | 2 · Golden dataset e agent gate | [agente/golden/chamados.csv](agente/golden/chamados.csv) · [agente/limites.yaml](agente/limites.yaml) · [agente/agent_gate.py](agente/agent_gate.py) · `scripts/demonstrar_regressao.sh` |
+> | 3 · Repositório GitOps | [docs/gitops.md](docs/gitops.md) · [gitops/staging/agents.yaml](gitops/staging/agents.yaml) · [gitops/prod/agents.yaml](gitops/prod/agents.yaml) |
+> | 4 · Rollout canary (implementado) | [docs/rollout.md](docs/rollout.md) · [scripts/analisar_canary.py](scripts/analisar_canary.py) |
+> | 5 · Book de métricas | [docs/metricas.md](docs/metricas.md) · `GET /metricas` |
+> | Plano de testes gerado por IA + prompts | [docs/plano-de-testes.md](docs/plano-de-testes.md) |
+
 Código-base dos laboratórios da disciplina **Deploy and CI/CD** do MBA AI Engineering (FIAP).
 Use **Use this template → Create a new repository** (público) e trabalhe no seu.
 
