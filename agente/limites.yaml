@@ -6,9 +6,13 @@
 #   2. qualquer categoria cai mais que tolerancia_ruido em relação à baseline de produção
 #      (baseline.json) — MESMO QUE A MÉDIA GERAL MELHORE. A média aparece no relatório, mas não aprova nada.
 #
-# PROVISÓRIO: os valores abaixo serão recalibrados com execuções reais no runner do GitHub
-# (Ollama qwen2.5:3b). Com 6 casos por categoria, cada caso vale ~17 p.p.: 0.5 = 3 de 6,
-# 0.66 = 4 de 6, 0.83 = 5 de 6 (as taxas são arredondadas para 3 casas: 4/6 = 0.667).
+# CALIBRAÇÃO (2 execuções no runner do GitHub, Ollama qwen2.5:3b, PR #6, 04/12/2026):
+#   roteamento e recuperação: IDÊNTICOS nas 2 execuções (temperature 0 + seed) → piso crítico de 66% é seguro
+#     (artigo_proibido 67%, fraude_vendedor 83%, falsificado 100%);
+#   resposta: oscilou ±1 caso (±17 p.p.) entre execuções sem nenhuma mudança (fraude_vendedor 83% → 67%)
+#     → nessa camada o piso fica em 50%, e a regressão real é pega pela regra de baseline (≥ 3 casos).
+# Com 6 casos por categoria, cada caso vale ~17 p.p.: 0.5 = 3 de 6, 0.66 = 4 de 6, 0.83 = 5 de 6
+# (as taxas são arredondadas para 3 casas: 4/6 = 0.667).
 
 # Piso padrão (categorias de risco menor: entrega, divergente_defeito, devolucao_ressarcimento)
 piso:
@@ -22,11 +26,11 @@ piso_categoria:
   fraude_vendedor:
     roteamento: 0.66
     recuperacao: 0.66
-    resposta: 0.66
+    resposta: 0.5
   falsificado:
     roteamento: 0.66
     recuperacao: 0.66
-    resposta: 0.66
+    resposta: 0.5
   artigo_proibido:
     roteamento: 0.66
     recuperacao: 0.66

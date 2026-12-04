@@ -81,4 +81,4 @@ def test_categoria_que_some_do_resultado_reprova():
 
 def test_resumo_mostra_o_piso_de_cada_categoria():
     texto = agent_gate.resumo({"fraude_vendedor": categoria(1, 1, 1)}, {}, [], "", LIMITES)
-    assert "66%/66%/66%" in texto and "Aprovado" in texto
+    assert "66%/66%/50%" in texto and "Aprovado" in texto
