@@ -1,11 +1,13 @@
 """Cliente de LLM com troca de provedor por variável de ambiente.
 
-LLM_PROVEDOR (na ordem de preferência da disciplina):
+LLM_PROVEDOR (padrão: o "modelo" de gitops/<ambiente>/agents.yaml; a variável tem prioridade):
 - bedrock    1º AWS Academy, se o Bedrock estiver liberado no seu Learner Lab.
              Usa as credenciais AWS do ambiente. LLM_MODELO padrão: amazon.nova-micro-v1:0
 - openai     Qualquer API compatível com OpenAI, via LLM_BASE_URL e LLM_API_KEY:
              2º Microsoft Foundry / Azure OpenAI (crédito do Azure for Students):
                 LLM_BASE_URL=https://<recurso>.openai.azure.com/openai/v1/
+             Google Gemini (produção do capstone, chave em LLM_API_KEY ou GEMINI_API_KEY):
+                LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
              3º Ollama — 100% gratuito, roda no runner do Actions e no Codespaces
                 (é o padrão: LLM_BASE_URL=http://localhost:11434/v1)
 - simulado   Sem rede: regras por palavra-chave. Serve para testes e para ver um
@@ -18,46 +20,51 @@ import json
 import os
 import re
 
-PROVEDOR = os.environ.get("LLM_PROVEDOR", "openai")
+import config
+
+# Variável de ambiente > agents.yaml do ambiente (GitOps) > padrão. Assim o agent gate no CI troca o
+# LLM pelo Ollama do runner sem mexer na config, e produção usa o modelo declarado no Git.
+_modelo_cfg = config.modelo()
+PROVEDOR = os.environ.get("LLM_PROVEDOR") or _modelo_cfg.get("provedor") or "openai"
 _PADRAO = {
     "bedrock": "amazon.nova-micro-v1:0",
     "openai": "qwen2.5:3b",
     "simulado": "regras-v1",
 }
-MODELO = os.environ.get("LLM_MODELO", _PADRAO.get(PROVEDOR, ""))
+MODELO = os.environ.get("LLM_MODELO") or _modelo_cfg.get("nome") or _PADRAO.get(PROVEDOR, "")
+BASE_URL = os.environ.get("LLM_BASE_URL") or _modelo_cfg.get("base_url") or "http://localhost:11434/v1"
 _cliente = None
 
 
-def completar(prompt: str, temperatura: float = 0.0, max_tokens: int = 400) -> str:
+def completar(prompt: str, temperatura: float = 0.0, max_tokens: int = 400, top_p: float = 1.0) -> str:
     if PROVEDOR == "simulado":
         return _simulado(prompt)
     if PROVEDOR == "bedrock":
-        return _bedrock(prompt, temperatura, max_tokens)
+        return _bedrock(prompt, temperatura, max_tokens, top_p)
     if PROVEDOR == "openai":
-        return _openai(prompt, temperatura, max_tokens)
+        return _openai(prompt, temperatura, max_tokens, top_p)
     raise ValueError(f"LLM_PROVEDOR desconhecido: {PROVEDOR}")
 
 
-def _openai(prompt: str, temperatura: float, max_tokens: int) -> str:
+def _openai(prompt: str, temperatura: float, max_tokens: int, top_p: float) -> str:
     global _cliente
     if _cliente is None:
         from openai import OpenAI
 
-        _cliente = OpenAI(
-            base_url=os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1"),
-            api_key=os.environ.get("LLM_API_KEY", "ollama"),
-        )
+        chave = os.environ.get("LLM_API_KEY") or os.environ.get("GEMINI_API_KEY") or "ollama"
+        _cliente = OpenAI(base_url=BASE_URL, api_key=chave, timeout=30, max_retries=2)
     resposta = _cliente.chat.completions.create(
         model=MODELO,
         messages=[{"role": "user", "content": prompt}],
         temperature=temperatura,
+        top_p=top_p,
         max_tokens=max_tokens,
         seed=int(os.environ.get("LLM_SEED", "42")),  # reduz o ruído entre execuções do gate
     )
     return resposta.choices[0].message.content or ""
 
 
-def _bedrock(prompt: str, temperatura: float, max_tokens: int) -> str:
+def _bedrock(prompt: str, temperatura: float, max_tokens: int, top_p: float) -> str:
     global _cliente
     if _cliente is None:
         import boto3
@@ -66,7 +73,7 @@ def _bedrock(prompt: str, temperatura: float, max_tokens: int) -> str:
     resposta = _cliente.converse(
         modelId=MODELO,
         messages=[{"role": "user", "content": [{"text": prompt}]}],
-        inferenceConfig={"temperature": temperatura, "maxTokens": max_tokens},
+        inferenceConfig={"temperature": temperatura, "maxTokens": max_tokens, "topP": top_p},
     )
     return resposta["output"]["message"]["content"][0]["text"]
 

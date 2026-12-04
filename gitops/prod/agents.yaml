@@ -1,0 +1,31 @@
+# PRODUÇÃO — o que está no ar para os clientes da Quantum Commerce.
+#
+# Só muda por PR de PROMOÇÃO: copiar para cá uma versão que já passou pelo agent gate e já rodou
+# em staging. A policy-as-code (gitops/politicas/verificar.py) recusa um prompt que não exista
+# no repositório, modelo sem versão, temperatura alta demais e segredo em texto claro.
+# O deploy em produção ainda exige a aprovação manual do environment "producao" no GitHub.
+ambiente: producao
+
+modelo:
+  provedor: openai
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  nome: gemini-2.5-flash-lite
+
+subagentes:
+  roteador:
+    prompt_versao: v1
+    decodificacao:
+      temperature: 0.0
+      top_p: 1.0
+      max_tokens: 30
+  especialista:
+    prompt_versao: v1
+    decodificacao:
+      temperature: 0.2
+      top_p: 0.9
+      max_tokens: 200
+
+feature_flags:
+  multiagente_ativado: true
+  rag_ativado: true
+  categorias_com_humano: []

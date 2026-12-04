@@ -1,42 +1,80 @@
-# Aula 6 — deploy do agente no Azure Web Apps: ALTERNATIVA ao deploy no AWS Academy (deploy-agente-aws.yml),
-# para quem prefere o Azure. Só roda manualmente, para não competir com o deploy da AWS a cada push.
+# Aula 6 — a esteira de deploy do multiagente da Quantum Commerce no Azure Web Apps.
 #
-# Configuração: roteiros/setup-azure.md (atenção às regras do Azure for Students da parceria: regiões por
-# aluno, cota). Precisa da variável AZURE_WEBAPP_NAME e do secret AZURE_WEBAPP_PUBLISH_PROFILE.
+#   merge na main ──▶ agent gate ──▶ deploy STAGING ──▶ smoke + comportamento ──▶ aprovação ──▶ deploy PRODUÇÃO ──▶ smoke
+#                    (testes, eval,   (config de          (6 chamados reais,       (environment   (config de
+#                     gate por         gitops/staging)     LLM de produção)         "producao")    gitops/prod)
+#                     categoria)
+#
+# Dois Web Apps no MESMO plano B1 (sem custo extra): um por ambiente. Cada environment do GitHub tem
+# a variável AZURE_WEBAPP_NAME e o secret AZURE_WEBAPP_PUBLISH_PROFILE do seu Web App, e o environment
+# "producao" exige um revisor (Settings → Environments → producao → Required reviewers).
+# O que vai para cada ambiente (prompts, modelo, decodificação, flags) vem de gitops/<ambiente>/agents.yaml.
 name: "Aula 6 · Deploy do agente (Azure Web Apps)"
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "agente/**"
+      - "gitops/staging/**"
+      - "gitops/prod/**"
+      - ".github/workflows/deploy-agente-azure.yml"
+      - ".github/workflows/agent-gate.yml"
   workflow_dispatch:
 
-concurrency: agente-producao
+concurrency: agente-azure   # um deploy por vez; o próximo espera
 
 jobs:
   gate:
     uses: ./.github/workflows/agent-gate.yml
     with:
-      # defina a variável AGENT_GATE_JUIZ=true (Settings → Variables) para o juiz rodar no merge
       com_juiz: ${{ vars.AGENT_GATE_JUIZ == 'true' }}
     secrets: inherit
 
-  deploy:
+  staging:
+    name: "Deploy em staging"
     needs: gate
     runs-on: ubuntu-latest
     environment:
-      name: producao
-      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net
+      name: staging
+      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/app
     steps:
       - uses: actions/checkout@v7
-      - name: Pacote do agente (só o que roda em produção)
+      - name: Pacote do agente com a config de staging
         run: |
           mkdir pacote
-          cp -r agente/*.py agente/requirements.txt agente/prompts agente/politicas pacote/
+          cp -r agente/*.py agente/requirements.txt agente/prompts agente/politicas agente/front pacote/
+          cp gitops/staging/agents.yaml pacote/agents.yaml
+          echo "${GITHUB_SHA::7}" > pacote/VERSAO
       - uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           package: pacote
-      - name: Smoke test
+      - name: Smoke test + comportamento em staging
+        run: python agente/deploy/smoke.py "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net" --commit "${GITHUB_SHA::7}"
+
+  producao:
+    name: "Deploy em produção"
+    needs: staging
+    runs-on: ubuntu-latest
+    environment:          # pede aprovação manual antes de rodar
+      name: producao
+      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/app
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pacote do agente com a config de produção
         run: |
-          URL="https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net"
-          for i in $(seq 1 20); do curl -sf "$URL/" && break; sleep 15; done
-          echo "### 🚀 Agente no ar: $URL" >> "$GITHUB_STEP_SUMMARY"
+          mkdir pacote
+          cp -r agente/*.py agente/requirements.txt agente/prompts agente/politicas agente/front pacote/
+          cp gitops/prod/agents.yaml pacote/agents.yaml
+          echo "${GITHUB_SHA::7}" > pacote/VERSAO
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: pacote
+      - name: Smoke test em produção
+        run: python agente/deploy/smoke.py "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net" --commit "${GITHUB_SHA::7}"
+      - name: Resumo
+        run: echo "### 🚀 Agente no ar em produção: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/app" >> "$GITHUB_STEP_SUMMARY"

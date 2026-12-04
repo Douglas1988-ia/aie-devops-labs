@@ -1,0 +1,34 @@
+# STAGING — a configuração CANDIDATA do multiagente de atendimento da Quantum Commerce.
+#
+# Toda mudança de prompt, modelo, decodificação ou flag entra primeiro AQUI, por pull request.
+# O agent gate (Actions → "Aula 6 · Agent gate") avalia o golden dataset com ESTE arquivo
+# (AGENTES_CONFIG=gitops/staging/agents.yaml); só com o gate aprovado o PR pode ser mergeado.
+# Depois do merge, a esteira publica esta config no Web App de staging.
+# Promover para produção = outro PR copiando as versões aprovadas para gitops/prod/agents.yaml.
+#
+# Segredos (LLM_API_KEY) não entram aqui: ficam nas configurações do Web App e nos secrets do GitHub.
+ambiente: staging
+
+modelo:
+  provedor: openai                 # API compatível com OpenAI
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  nome: gemini-2.5-flash-lite      # versão explícita do modelo (nunca "latest")
+
+subagentes:
+  roteador:                        # classifica o chamado em uma das 6 categorias
+    prompt_versao: v1              # → agente/prompts/roteador/v1.txt
+    decodificacao:
+      temperature: 0.0             # classificação: determinística
+      top_p: 1.0
+      max_tokens: 30
+  especialista:                    # responde com RAG sobre a política da categoria
+    prompt_versao: v1              # → agente/prompts/especialista/v1.txt
+    decodificacao:
+      temperature: 0.2             # um pouco de variação no texto, sem inventar fatos
+      top_p: 0.9
+      max_tokens: 200
+
+feature_flags:
+  multiagente_ativado: true        # false = kill switch: só o roteador roda e o cliente vai para um humano
+  rag_ativado: true                # false = o especialista lê só a política da própria categoria
+  categorias_com_humano: []        # sub-agentes desligados: estas categorias vão direto para um humano

@@ -4,7 +4,7 @@ import yaml
 
 import agent_gate
 
-LIMITES = yaml.safe_load((agent_gate.PASTA / "limites.yaml").read_text())
+LIMITES = yaml.safe_load((agent_gate.PASTA / "limites.yaml").read_text(encoding="utf-8"))
 
 
 def categoria(rot, rec, res):
@@ -58,3 +58,27 @@ def test_erro_de_execucao_conta_como_reprovado():
     """Timeout ou limite do provedor não pode virar aprovação silenciosa."""
     resultado = {"results": {"results": [{"vars": {"categoria": "a"}, "namedScores": None}]}}
     assert agent_gate.taxas_por_categoria(resultado)["a"] == categoria(0, 0, 0)
+
+
+def test_categoria_critica_tem_piso_mais_alto():
+    """3 de 6 passa numa categoria comum, mas reprova em fraude_vendedor (crítica)."""
+    meio = categoria(0.5, 0.5, 0.5)
+    assert agent_gate.avaliar({"entrega": meio}, {}, LIMITES) == []
+    motivos = agent_gate.avaliar({"fraude_vendedor": meio}, {}, LIMITES)
+    assert any("fraude_vendedor/roteamento" in m and "abaixo do piso" in m for m in motivos)
+
+
+def test_quatro_de_seis_passa_no_piso_critico():
+    """4/6 arredonda para 0.667 e não pode reprovar por causa do arredondamento."""
+    assert agent_gate.avaliar({"falsificado": categoria(0.667, 0.667, 0.667)}, {}, LIMITES) == []
+
+
+def test_categoria_que_some_do_resultado_reprova():
+    baseline = {"entrega": categoria(1, 1, 1), "falsificado": categoria(1, 1, 1)}
+    motivos = agent_gate.avaliar({"entrega": categoria(1, 1, 1)}, baseline, LIMITES)
+    assert motivos == ["falsificado: categoria sem nenhum caso no resultado"]
+
+
+def test_resumo_mostra_o_piso_de_cada_categoria():
+    texto = agent_gate.resumo({"fraude_vendedor": categoria(1, 1, 1)}, {}, [], "", LIMITES)
+    assert "66%/66%/66%" in texto and "Aprovado" in texto

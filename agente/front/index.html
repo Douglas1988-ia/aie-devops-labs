@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atendimento Quantum Commerce</title>
+<style>
+  :root { --tinta: #1d2330; --suave: #5b6475; --linha: #dfe3ea; --fundo: #f6f7f9; --marca: #3a4ed6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--tinta); background: var(--fundo); }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--suave); margin: 0 0 24px; }
+  .cartao { background: #fff; border: 1px solid var(--linha); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  label { font-weight: 600; display: block; margin-bottom: 8px; }
+  textarea { width: 100%; min-height: 110px; padding: 10px 12px; font: inherit; border: 1px solid var(--linha); border-radius: 8px; resize: vertical; }
+  textarea:focus { outline: 2px solid var(--marca); outline-offset: 1px; }
+  .exemplos { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 16px; }
+  .exemplos button { font: inherit; font-size: .85rem; padding: 4px 10px; border: 1px solid var(--linha); border-radius: 999px; background: var(--fundo); cursor: pointer; color: var(--tinta); }
+  .enviar { font: inherit; font-weight: 600; padding: 10px 20px; border: 0; border-radius: 8px; background: var(--marca); color: #fff; cursor: pointer; }
+  .enviar:disabled { opacity: .6; cursor: wait; }
+  .resposta { white-space: pre-wrap; font-size: 1.05rem; margin: 0 0 16px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font-size: .9rem; }
+  dt { color: var(--suave); }
+  dd { margin: 0; font-family: ui-monospace, Consolas, monospace; }
+  .erro { color: #b3261e; }
+  footer { color: var(--suave); font-size: .85rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Atendimento Quantum Commerce</h1>
+  <p class="sub">Descreva o problema com o seu pedido. O agente identifica o assunto, consulta a política da empresa e responde.</p>
+
+  <form class="cartao" id="form">
+    <label for="texto">Seu chamado</label>
+    <textarea id="texto" required minlength="3" maxlength="2000" placeholder="Ex.: Meu pedido está atrasado há 6 dias úteis"></textarea>
+    <div class="exemplos" aria-label="Exemplos">
+      <button type="button">Meu pedido está atrasado há 6 dias úteis</button>
+      <button type="button">O vendedor pediu para eu pagar por Pix fora do site</button>
+      <button type="button">O tênis chegou e parece réplica, não é original</button>
+      <button type="button">Me arrependi da compra, quero devolver</button>
+    </div>
+    <button class="enviar" id="enviar" type="submit">Enviar chamado</button>
+  </form>
+
+  <section class="cartao" id="saida" hidden aria-live="polite">
+    <p class="resposta" id="resposta"></p>
+    <dl>
+      <dt>Categoria</dt><dd id="categoria"></dd>
+      <dt>Política consultada</dt><dd id="documento"></dd>
+      <dt>Atendido por</dt><dd id="atendido"></dd>
+      <dt>Prompts</dt><dd id="versao"></dd>
+      <dt>Modelo</dt><dd id="modelo"></dd>
+      <dt>Ambiente</dt><dd id="ambiente"></dd>
+      <dt>Tempo</dt><dd id="tempo"></dd>
+    </dl>
+  </section>
+
+  <footer id="rodape">Carregando versão…</footer>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  document.querySelectorAll(".exemplos button").forEach((b) =>
+    b.addEventListener("click", () => { $("texto").value = b.textContent; $("texto").focus(); }));
+
+  fetch("/").then((r) => r.json()).then((s) => {
+    $("rodape").textContent = `Ambiente: ${s.ambiente} · commit ${s.commit} · ${s.modelo}`;
+  }).catch(() => { $("rodape").textContent = ""; });
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("enviar").disabled = true;
+    $("enviar").textContent = "Consultando…";
+    $("saida").hidden = false;
+    $("resposta").classList.remove("erro");
+    $("resposta").textContent = "Aguarde, o agente está analisando o seu chamado…";
+    try {
+      const r = await fetch("/chamado", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ texto: $("texto").value }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail ? JSON.stringify(d.detail) : r.statusText);
+      $("resposta").textContent = d.resposta;
+      $("categoria").textContent = d.categoria;
+      $("documento").textContent = d.documento;
+      $("atendido").textContent = d.atendido_por;
+      $("versao").textContent = d.prompt_versao;
+      $("modelo").textContent = d.modelo;
+      $("ambiente").textContent = d.ambiente;
+      $("tempo").textContent = `${d.latencia_ms} ms`;
+    } catch (err) {
+      $("resposta").classList.add("erro");
+      $("resposta").textContent = `Não foi possível atender agora (${err.message}). Tente de novo em instantes.`;
+    } finally {
+      $("enviar").disabled = false;
+      $("enviar").textContent = "Enviar chamado";
+    }
+  });
+</script>
+</body>
+</html>

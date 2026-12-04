@@ -23,10 +23,18 @@ jobs:
           kubectl kustomize gitops/overlays/producao > /dev/null
       - name: Políticas (versão explícita, sem segredo, réplicas)
         run: python gitops/politicas/verificar.py
+      - name: Políticas do multiagente (agents.yaml de staging e produção)
+        run: python gitops/politicas/verificar_agents.py
       - name: O que este PR muda em cada ambiente
         if: github.event_name == 'pull_request'
         run: |
           git fetch -q origin "${{ github.base_ref }}"
+          for arq in staging/agents.yaml prod/agents.yaml; do
+            echo "### $arq" >> "$GITHUB_STEP_SUMMARY"
+            echo '```diff' >> "$GITHUB_STEP_SUMMARY"
+            diff <(git show "origin/${{ github.base_ref }}:gitops/$arq" 2>/dev/null) "gitops/$arq" >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
           for amb in staging producao; do
             echo "### $amb" >> "$GITHUB_STEP_SUMMARY"
             echo '```diff' >> "$GITHUB_STEP_SUMMARY"
