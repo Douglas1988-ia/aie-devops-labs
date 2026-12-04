@@ -8,7 +8,8 @@ Confere gitops/staging/agents.yaml e gitops/prod/agents.yaml. Sai com código 1 
 - a decodificação sai da faixa segura (temperatura > 0.7, roteador de produção com temperatura ≠ 0);
 - uma flag obrigatória falta, ou desliga uma categoria que não existe;
 - há algo com cara de segredo em texto claro (chave de API não entra no Git);
-- PRODUÇÃO ESTÁ À FRENTE DE STAGING: uma versão de prompt só chega a produção depois de passar
+- o canary tem peso fora de (0, 0.5], prompt inexistente ou categoria inválida;
+- PRODUÇÃO (ou o canary) ESTÁ À FRENTE DE STAGING: uma versão de prompt só chega a produção depois de passar
   por staging (rollback para uma versão anterior é permitido).
 """
 
@@ -83,8 +84,24 @@ def verificar(pasta: str, cfg: dict) -> list[str]:
             erros.append(f"feature flag '{flag}' ausente ou com tipo errado (esperado {tipo.__name__})")
     for categoria in set(flags.get("categorias_com_humano") or []) - CATEGORIAS:
         erros.append(f"categorias_com_humano: '{categoria}' não é uma categoria")
+    erros += _verificar_canary(cfg.get("canary"))
     erros += _segredos(cfg)
     return [f"[{ambiente}] {e}" for e in erros]
+
+
+def _verificar_canary(bloco: dict | None) -> list[str]:
+    if not bloco:
+        return []
+    erros = []
+    if not 0 < bloco.get("peso", 0) <= 0.5:
+        erros.append("canary.peso precisa estar em (0, 0.5]: acima disso é promoção, não canary")
+    for categoria in set(bloco.get("categorias_fora") or []) - CATEGORIAS:
+        erros.append(f"canary.categorias_fora: '{categoria}' não é uma categoria")
+    for sub, dados in (bloco.get("subagentes") or {}).items():
+        versao = (dados or {}).get("prompt_versao", "")
+        if sub not in SUBAGENTES or not (RAIZ / "agente" / "prompts" / sub / f"{versao}.txt").exists():
+            erros.append(f"canary: prompt '{sub}/{versao}' não existe")
+    return erros
 
 
 def producao_a_frente(staging: dict, prod: dict) -> list[str]:
@@ -92,8 +109,12 @@ def producao_a_frente(staging: dict, prod: dict) -> list[str]:
     for sub in SUBAGENTES:
         v_stg = staging["subagentes"][sub]["prompt_versao"]
         v_prd = prod["subagentes"][sub]["prompt_versao"]
-        if _numero(v_prd) > _numero(v_stg):
-            erros.append(f"[producao] {sub}: {v_prd} ainda não passou por staging (staging está em {v_stg})")
+        canario = ((prod.get("canary") or {}).get("subagentes") or {}).get(sub) or {}
+        for rotulo, versao in [("", v_prd), ("canary ", canario.get("prompt_versao"))]:
+            if versao and _numero(versao) > _numero(v_stg):
+                erros.append(
+                    f"[producao] {rotulo}{sub}: {versao} ainda não passou por staging (lá está {v_stg})"
+                )
     return erros
 
 

@@ -24,7 +24,7 @@ app = FastAPI(title="Atendimento Quantum Commerce")
 
 # Métricas em memória: bastam para o smoke test e para a demonstração. Em produção, viriam do
 # Application Insights do Web App (mesmos SLIs, ver docs/metricas.md).
-_latencias = deque(maxlen=1000)
+_latencias = {"estavel": deque(maxlen=1000), "canary": deque(maxlen=1000)}
 _contagem = Counter()
 _por_categoria = Counter()
 
@@ -57,18 +57,20 @@ def front() -> FileResponse:
 @app.post("/chamado")
 def chamado(dados: Chamado) -> dict:
     inicio = time.perf_counter()
+    var = config.variante(dados.texto)
     try:
         resultado = atendimento.atender(dados.texto)
+        var = resultado["variante"]
     except Exception as erro:
-        _contagem["erros"] += 1
+        _contagem[f"{var}:erros"] += 1
         raise HTTPException(status_code=502, detail=f"falha no LLM: {type(erro).__name__}") from erro
     finally:
-        _latencias.append(time.perf_counter() - inicio)
-        _contagem["chamados"] += 1
+        _latencias[var].append(time.perf_counter() - inicio)
+        _contagem[f"{var}:chamados"] += 1
     _por_categoria[resultado["categoria"]] += 1
     if resultado["atendido_por"] == "humano":
-        _contagem["encaminhados_humano"] += 1
-    resultado["latencia_ms"] = round(_latencias[-1] * 1000)
+        _contagem[f"{var}:encaminhados_humano"] += 1
+    resultado["latencia_ms"] = round(_latencias[var][-1] * 1000)
     return resultado
 
 
@@ -79,16 +81,26 @@ def _percentil(valores: list[float], p: float) -> float:
     return ordenados[min(len(ordenados) - 1, int(p * len(ordenados)))]
 
 
-@app.get("/metricas")
-def metricas() -> dict:
-    total = _contagem["chamados"]
-    latencias = list(_latencias)
+def _slis(var: str | None) -> dict:
+    nomes = [var] if var else list(_latencias)
+    total = sum(_contagem[f"{v}:chamados"] for v in nomes)
+    erros = sum(_contagem[f"{v}:erros"] for v in nomes)
+    humano = sum(_contagem[f"{v}:encaminhados_humano"] for v in nomes)
+    latencias = [x for v in nomes for x in _latencias[v]]
     return {
-        "ambiente": config.ambiente(),
         "chamados": total,
-        "taxa_erro": round(_contagem["erros"] / total, 3) if total else 0.0,
-        "taxa_encaminhado_humano": round(_contagem["encaminhados_humano"] / total, 3) if total else 0.0,
+        "taxa_erro": round(erros / total, 3) if total else 0.0,
+        "taxa_encaminhado_humano": round(humano / total, 3) if total else 0.0,
         "latencia_p50_ms": round(_percentil(latencias, 0.50) * 1000),
         "latencia_p95_ms": round(_percentil(latencias, 0.95) * 1000),
+    }
+
+
+@app.get("/metricas")
+def metricas() -> dict:
+    return {
+        "ambiente": config.ambiente(),
+        **_slis(None),
         "por_categoria": dict(_por_categoria),
+        "canary": {"config": config.canary(), "estavel": _slis("estavel"), "canary": _slis("canary")},
     }

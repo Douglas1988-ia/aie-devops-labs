@@ -13,6 +13,7 @@ Ordem de busca:
 Segredos (a chave do LLM) NUNCA ficam aqui: vêm de variáveis de ambiente (LLM_API_KEY).
 """
 
+import hashlib
 import os
 from functools import cache
 from pathlib import Path
@@ -44,16 +45,38 @@ def modelo() -> dict:
     return carregar().get("modelo", {})
 
 
-def subagente(nome: str) -> dict:
-    return carregar()["subagentes"][nome]
+def canary() -> dict:
+    """Bloco canary do agents.yaml: {ativo, peso, subagentes: {nome: {prompt_versao, decodificacao}}}."""
+    bloco = carregar().get("canary") or {}
+    return bloco if bloco.get("ativo") and bloco.get("peso", 0) > 0 else {}
 
 
-def versao_prompt(nome: str) -> str:
-    return subagente(nome)["prompt_versao"]
+def variante(chave: str) -> str:
+    """'canary' para uma fração estável (peso) dos chamados; 'estavel' para o resto.
+
+    O sorteio é por hash do chamado: o mesmo texto cai sempre na mesma variante, então um
+    cliente que reenvia o chamado não alterna entre duas versões de prompt.
+    """
+    bloco = canary()
+    if not bloco:
+        return "estavel"
+    balde = int(hashlib.sha256(chave.encode("utf-8")).hexdigest()[:8], 16) % 10_000
+    return "canary" if balde < bloco["peso"] * 10_000 else "estavel"
 
 
-def decodificacao(nome: str) -> dict:
-    return subagente(nome).get("decodificacao", {})
+def subagente(nome: str, variante: str = "estavel") -> dict:
+    base = dict(carregar()["subagentes"][nome])
+    if variante == "canary":
+        base.update((canary().get("subagentes") or {}).get(nome) or {})
+    return base
+
+
+def versao_prompt(nome: str, variante: str = "estavel") -> str:
+    return subagente(nome, variante)["prompt_versao"]
+
+
+def decodificacao(nome: str, variante: str = "estavel") -> dict:
+    return subagente(nome, variante).get("decodificacao", {})
 
 
 def flag(nome: str, padrao=None):

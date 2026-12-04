@@ -29,3 +29,16 @@ feature_flags:
   multiagente_ativado: true
   rag_ativado: true
   categorias_com_humano: []
+
+# Rollout CANARY de uma versão nova (ver docs/rollout.md). Fases: peso 0.05 → 0.25 → promoção.
+# O sorteio é por hash do chamado (o mesmo cliente não alterna de versão). As categorias críticas
+# ficam fora do canary até a última fase. O workflow "Aula 6 · Rollout canary" mede estável x canary
+# e, se o canary piorar, abre sozinho o PR de rollback (ativo: false). Promover = copiar as versões
+# do canary para "subagentes" acima e desligar o bloco.
+canary:
+  ativo: false
+  peso: 0.05
+  categorias_fora: [fraude_vendedor, falsificado, artigo_proibido]
+  subagentes:
+    especialista:
+      prompt_versao: v1

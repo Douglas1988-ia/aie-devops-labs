@@ -14,7 +14,7 @@ name: "Aula 6 · Agent gate"
 
 on:
   pull_request:
-    paths: ["agente/**", "gitops/staging/**", ".github/workflows/agent-gate.yml"]
+    paths: ["agente/**", "gitops/staging/**", "scripts/**", ".github/workflows/agent-gate.yml"]
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
-      - run: ruff check agente gitops && ruff format --check agente gitops
+      - run: ruff check agente gitops scripts && ruff format --check agente gitops scripts
       - run: pytest agente/tests -v
 
   agent-gate:

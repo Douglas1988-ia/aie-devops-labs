@@ -54,6 +54,7 @@ def test_atender_devolve_o_contrato_esperado():
         "resposta",
         "atendido_por",
         "prompt_versao",
+        "variante",
         "modelo",
         "ambiente",
     }

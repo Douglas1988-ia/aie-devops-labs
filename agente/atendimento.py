@@ -69,19 +69,23 @@ def recuperar(chamado: str, categoria: str) -> dict:
     return {"documento": melhor, "texto": politicas()[melhor]}
 
 
+def prompt(nome: str, variante: str = "estavel") -> str:
+    return _template(nome, config.versao_prompt(nome, variante))
+
+
 @cache
-def prompt(nome: str) -> str:
+def _template(nome: str, versao: str) -> str:
     """Lê o template na versão ativa (agents.yaml). Com PROMPT_FONTE=mlflow, vem do Prompt Registry."""
     if os.environ.get("PROMPT_FONTE") == "mlflow":
         import mlflow
 
         alias = os.environ.get("PROMPT_ALIAS", "producao")
         return mlflow.genai.load_prompt(f"prompts:/quantum-{nome}@{alias}").template
-    return (PASTA / "prompts" / nome / f"{config.versao_prompt(nome)}.txt").read_text(encoding="utf-8")
+    return (PASTA / "prompts" / nome / f"{versao}.txt").read_text(encoding="utf-8")
 
 
-def _llm(subagente: str, texto: str) -> str:
-    d = config.decodificacao(subagente)
+def _llm(subagente: str, texto: str, variante: str = "estavel") -> str:
+    d = config.decodificacao(subagente, variante)
     return llm.completar(
         texto,
         temperatura=d.get("temperature", 0.0),
@@ -96,26 +100,34 @@ def preencher(template: str, **variaveis: str) -> str:
     return template
 
 
-def classificar(chamado: str) -> str:
-    saida = _llm("roteador", preencher(prompt("roteador"), chamado=chamado))
+def classificar(chamado: str, variante: str = "estavel") -> str:
+    saida = _llm("roteador", preencher(prompt("roteador", variante), chamado=chamado), variante)
     achado = re.search(r'"categoria"\s*:\s*"([a-z_]+)"', saida)
     categoria = achado.group(1) if achado else ""
     return categoria if categoria in CATEGORIAS else "indefinida"
 
 
+def versoes(variante: str) -> str:
+    return ",".join(f"{nome}@{config.versao_prompt(nome, variante)}" for nome in config.SUBAGENTES)
+
+
 def atender(chamado: str) -> dict:
-    categoria = classificar(chamado)
+    variante = config.variante(chamado)
+    categoria = classificar(chamado, variante)
     trecho = recuperar(chamado, categoria)
+    if categoria in (config.canary().get("categorias_fora") or []):
+        variante = "estavel"  # categorias críticas só entram na última fase do canary
     desligada = categoria in (config.flag("categorias_com_humano") or [])
     if config.flag("multiagente_ativado", True) and not desligada and categoria != "indefinida":
         texto = preencher(
-            prompt("especialista"),
+            prompt("especialista", variante),
             categoria=categoria,
             documento=trecho["documento"],
             contexto=trecho["texto"],
             chamado=chamado,
         )
-        resposta, atendido_por = _llm("especialista", texto).strip(), f"especialista:{categoria}"
+        resposta = _llm("especialista", texto, variante).strip()
+        atendido_por = f"especialista:{categoria}"
     else:  # kill switch, sub-agente desligado por flag ou categoria não reconhecida
         assunto = categoria.replace("_", " ") if categoria != "indefinida" else "o seu pedido"
         resposta, atendido_por = ENCAMINHAMENTO.format(assunto=assunto), "humano"
@@ -124,7 +136,8 @@ def atender(chamado: str) -> dict:
         "documento": trecho["documento"],
         "resposta": resposta,
         "atendido_por": atendido_por,
-        "prompt_versao": PROMPT_VERSAO,
+        "prompt_versao": versoes(variante) if variante == "canary" else PROMPT_VERSAO,
+        "variante": variante,
         "modelo": f"{llm.PROVEDOR}:{llm.MODELO}",
         "ambiente": config.ambiente(),
     }
