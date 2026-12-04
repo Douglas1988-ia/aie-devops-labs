@@ -77,4 +77,5 @@ jobs:
       - name: Smoke test em produção
         run: python agente/deploy/smoke.py "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net" --commit "${GITHUB_SHA::7}"
       - name: Resumo
-        run: echo "### 🚀 Agente no ar em produção: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/app" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### 🚀 Agente no ar em produção — https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/app" >> "$GITHUB_STEP_SUMMARY"
