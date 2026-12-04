@@ -1,0 +1,56 @@
+# Aula 6 — análise do canary em produção e rollback automático por GitOps.
+#
+# Pré-condição: um PR mergeado ligou o canary em gitops/prod/agents.yaml (canary.ativo: true) e a
+# esteira de deploy publicou produção. Este workflow manda tráfego sintético (golden dataset),
+# compara canary x estável pelas métricas do próprio Web App e:
+#   PROMOVER → escreve no resumo o próximo passo (subir o peso ou promover a versão)
+#   ROLLBACK → abre sozinho um PR que desliga o canary (canary.ativo: false). Mergeado, a esteira
+#              republica produção sem o canary — o rollback também passa pelo Git.
+#   AGUARDAR → pouca amostra; rode de novo com mais tráfego
+name: "Aula 6 · Rollout canary"
+
+on:
+  workflow_dispatch:
+    inputs:
+      trafego:
+        description: "Chamados sintéticos a enviar antes da análise"
+        default: "60"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  analisar:
+    runs-on: ubuntu-latest
+    environment: producao
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tráfego sintético + análise canary x estável
+        id: analise
+        run: |
+          set +e
+          python scripts/analisar_canary.py "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net" \
+            --trafego "${{ inputs.trafego }}"
+          echo "codigo=$?" >> "$GITHUB_OUTPUT"
+      - name: Rollback automático (PR no GitOps)
+        if: steps.analise.outputs.codigo == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="rollback/canary-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          sed -i '/^canary:/,$ s/^  ativo: true/  ativo: false/' gitops/prod/agents.yaml
+          git commit -am "Rollback automático: desliga o canary (análise da execução ${GITHUB_RUN_ID})"
+          git push -u origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "Rollback automático do canary" \
+            --body "O canary piorou em relação à versão estável. Detalhes: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          echo "### ↩️ PR de rollback aberto ($BRANCH)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Próximo passo
+        if: steps.analise.outputs.codigo == '0'
+        run: echo "### ✅ Canary saudável — próximo passo do rollout em docs/rollout.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Resultado
+        if: steps.analise.outputs.codigo != '0'
+        run: exit 1

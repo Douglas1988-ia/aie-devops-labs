@@ -5,7 +5,8 @@
 
 Lê a saída do promptfoo e calcula, POR CATEGORIA de chamado, a taxa de acerto
 de cada camada (roteamento, recuperação, resposta). Reprova se:
-1. alguma categoria fica abaixo do piso (limites.yaml), ou
+1. alguma categoria fica abaixo do SEU piso (limites.yaml: piso padrão + piso_categoria
+   para as categorias críticas), ou alguma categoria do dataset some do resultado, ou
 2. alguma categoria piora em relação à baseline além da tolerância de ruído —
    MESMO QUE A MÉDIA GERAL MELHORE (o caso fraude_vendedor do enunciado).
 
@@ -38,13 +39,19 @@ def taxas_por_categoria(resultado: dict) -> dict[str, dict[str, float]]:
     return {c: {k: round(soma[c][k] / casos[c], 3) for k in CAMADAS} for c in sorted(casos)}
 
 
+def piso(limites: dict, categoria: str, camada: str) -> float:
+    """Piso da categoria, se ela for crítica; senão o piso padrão da camada."""
+    especifico = (limites.get("piso_categoria") or {}).get(categoria) or {}
+    return especifico.get(camada, limites["piso"][camada])
+
+
 def avaliar(taxas: dict, baseline: dict, limites: dict) -> list[str]:
-    motivos = []
+    motivos = [f"{c}: categoria sem nenhum caso no resultado" for c in sorted(set(baseline) - set(taxas))]
     for categoria, por_camada in taxas.items():
         for camada, taxa in por_camada.items():
-            piso = limites["piso"][camada]
-            if taxa < piso:
-                motivos.append(f"{categoria}/{camada}: {taxa:.0%} abaixo do piso de {piso:.0%}")
+            piso_cat = piso(limites, categoria, camada)
+            if taxa < piso_cat:
+                motivos.append(f"{categoria}/{camada}: {taxa:.0%} abaixo do piso de {piso_cat:.0%}")
             anterior = baseline.get(categoria, {}).get(camada)
             if anterior is not None and anterior - taxa > limites["tolerancia_ruido"]:
                 motivos.append(f"{categoria}/{camada}: regrediu de {anterior:.0%} para {taxa:.0%}")
@@ -55,16 +62,23 @@ def media(taxas: dict, camada: str) -> float:
     return sum(t[camada] for t in taxas.values()) / len(taxas)
 
 
-def resumo(taxas: dict, baseline: dict, motivos: list[str], override: str) -> str:
-    linhas = ["## Agent gate", "", "| Categoria | Roteamento | Recuperação | Resposta |", "|---|---|---|---|"]
+def resumo(taxas: dict, baseline: dict, motivos: list[str], override: str, limites: dict) -> str:
+    linhas = [
+        "## Agent gate",
+        "",
+        "| Categoria | Roteamento | Recuperação | Resposta | Piso (rot/rec/resp) |",
+        "|---|---|---|---|---|",
+    ]
     for categoria, t in taxas.items():
         celulas = []
         for camada in CAMADAS:
             antes = baseline.get(categoria, {}).get(camada)
             delta = f" ({t[camada] - antes:+.0%})" if antes is not None and antes != t[camada] else ""
             celulas.append(f"{t[camada]:.0%}{delta}")
-        linhas.append(f"| {categoria} | " + " | ".join(celulas) + " |")
-    linhas.append("| **média** | " + " | ".join(f"**{media(taxas, c):.0%}**" for c in CAMADAS) + " |")
+        pisos = "/".join(f"{piso(limites, categoria, c):.0%}" for c in CAMADAS)
+        linhas.append(f"| {categoria} | " + " | ".join(celulas) + f" | {pisos} |")
+    medias = " | ".join(f"**{media(taxas, c):.0%}**" for c in CAMADAS)
+    linhas.append(f"| **média** (só informativa) | {medias} | — |")
     linhas.append("")
     if not motivos:
         linhas.append("**✅ Aprovado**")
@@ -82,14 +96,14 @@ def main() -> None:
     parser.add_argument("--salvar-baseline", action="store_true")
     args = parser.parse_args()
 
-    limites = yaml.safe_load((PASTA / "limites.yaml").read_text())
+    limites = yaml.safe_load((PASTA / "limites.yaml").read_text(encoding="utf-8"))
     caminho_baseline = PASTA / "baseline.json"
-    baseline = json.loads(caminho_baseline.read_text()) if caminho_baseline.exists() else {}
-    taxas = taxas_por_categoria(json.loads(Path(args.resultado).read_text()))
+    baseline = json.loads(caminho_baseline.read_text(encoding="utf-8")) if caminho_baseline.exists() else {}
+    taxas = taxas_por_categoria(json.loads(Path(args.resultado).read_text(encoding="utf-8")))
     motivos = avaliar(taxas, baseline, limites)
     override = os.environ.get("OVERRIDE_AGENT_GATE", "").strip()
 
-    texto = resumo(taxas, baseline, motivos, override)
+    texto = resumo(taxas, baseline, motivos, override, limites)
     print(texto)
     if destino := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(destino, "a", encoding="utf-8") as f:
