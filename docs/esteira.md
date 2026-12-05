@@ -3,22 +3,31 @@
 Nenhuma mudança no agente chega ao cliente da Quantum sem provar, automaticamente, que não piorou o
 atendimento. Isso vale para prompt novo, versão nova de sub-agente, política, modelo ou flag.
 
+**CI — em todo pull request (os freios automáticos)**
+
+```mermaid
+flowchart LR
+    PR["Pull request<br/>prompt · política<br/>código · agents.yaml"] --> LINT["Lint + testes<br/><i>ruff · pytest</i>"]
+    LINT --> EVAL["Testes de<br/>comportamento<br/><i>promptfoo + Ollama</i>"]
+    EVAL --> GATE{"Agent gate<br/>por categoria"}
+    PR --> POL["Policy GitOps<br/><i>verificar_agents.py</i>"]
+    GATE -- reprova --> BLOQ["Merge<br/>bloqueado"]
+    GATE -- aprova --> OK["Merge<br/>liberado"]
+```
+
+**CD — depois do merge na main**
+
 ```mermaid
 flowchart TB
-    PR["Pull request<br/>prompt · política · código · agents.yaml"] --> LINT["Lint + testes unitários<br/><i>ruff · pytest</i>"]
-    PR --> GITOPS["Policy-as-code do GitOps<br/><i>verificar_agents.py</i>"]
-    LINT --> EVAL["Testes de comportamento<br/><i>promptfoo + Ollama qwen2.5:3b</i><br/>36 chamados anotados"]
-    EVAL --> GATE{"Agent gate<br/><i>agent_gate.py + limites.yaml</i><br/>piso e regressão POR CATEGORIA"}
-    GATE -- reprova --> BLOQ["Merge bloqueado<br/><i>branch protection</i>"]
-    GATE -- aprova --> MERGE["Merge na main"]
-    MERGE --> G2["Gate de novo<br/>(workflow_call)"]
-    G2 --> STG["Deploy STAGING<br/><i>azure/webapps-deploy</i><br/>config gitops/staging"]
-    STG --> SMK1["Smoke + comportamento<br/><i>smoke.py</i> · Gemini real"]
-    SMK1 --> APR{"Aprovação manual<br/><i>environment producao</i>"}
-    APR --> PRD["Deploy PRODUÇÃO<br/>config gitops/prod"]
-    PRD --> SMK2["Smoke em produção"]
-    SMK2 --> CAN["Rollout canary<br/><i>analisar_canary.py</i>"]
-    CAN -- piora --> RB["PR de rollback automático"]
+    subgraph PRE["Pré-produção"]
+        direction LR
+        M["Merge na main"] --> G["Gate de novo"] --> S["Deploy STAGING<br/><i>gitops/staging</i>"] --> K1["Smoke + comportamento<br/><i>Gemini real</i>"]
+    end
+    subgraph PROD["Produção"]
+        direction LR
+        A{"Aprovação<br/>manual"} --> P["Deploy PRODUÇÃO<br/><i>gitops/prod</i>"] --> K2["Smoke"] --> C["Canary"] -- piora --> RB["PR de rollback"]
+    end
+    PRE --> PROD
 ```
 
 | Etapa | Ferramenta | Arquivo | Bloqueia? |
