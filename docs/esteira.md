@@ -4,7 +4,7 @@ Nenhuma mudança no agente chega ao cliente da Quantum sem provar, automaticamen
 atendimento. Isso vale para prompt novo, versão nova de sub-agente, política, modelo ou flag.
 
 ```mermaid
-flowchart LR
+flowchart TB
     PR["Pull request<br/>prompt · política · código · agents.yaml"] --> LINT["Lint + testes unitários<br/><i>ruff · pytest</i>"]
     PR --> GITOPS["Policy-as-code do GitOps<br/><i>verificar_agents.py</i>"]
     LINT --> EVAL["Testes de comportamento<br/><i>promptfoo + Ollama qwen2.5:3b</i><br/>36 chamados anotados"]
@@ -23,7 +23,7 @@ flowchart LR
 
 | Etapa | Ferramenta | Arquivo | Bloqueia? |
 |---|---|---|---|
-| Gatilho | GitHub pull request (paths `agente/**`, `gitops/**`, `scripts/**`) | `.github/workflows/agent-gate.yml` | — |
+| Gatilho | todo pull request para a `main` (gate e lint) e PRs em `gitops/**` (policy) | `.github/workflows/agent-gate.yml` | — |
 | Build | Git + GitHub Actions; o pacote do agente é montado no job de deploy | `deploy-agente-azure.yml` | — |
 | Lint | ruff (check + format) | `pyproject.toml` | sim |
 | Testes unitários | pytest (79 testes, sem rede) | `agente/tests/` | sim |
