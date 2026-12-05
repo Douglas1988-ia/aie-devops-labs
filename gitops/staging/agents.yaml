@@ -16,7 +16,7 @@ modelo:
 
 subagentes:
   roteador:                        # classifica o chamado em uma das 6 categorias
-    prompt_versao: v1              # → agente/prompts/roteador/v1.txt
+    prompt_versao: v2              # → agente/prompts/roteador/v2.txt
     decodificacao:
       temperature: 0.0             # classificação: determinística
       top_p: 1.0
